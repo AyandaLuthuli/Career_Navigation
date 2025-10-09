@@ -1,10 +1,42 @@
 // === SUPABASE SETUP ===
-const SUPABASE_URL = "https://oybbsrrmggexrvkzzayf.supabase.co"; // your project URL
+const SUPABASE_URL = "https://oybbsrrmggexrvkzzayf.supabase.co";
 const SUPABASE_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95YmJzcnJtZ2dleHJ2a3p6YXlmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk5MTEyMjQsImV4cCI6MjA3NTQ4NzIyNH0.5whFAXrEFtFICWC6SZ0pBU6-WxmLMHidBfHFKcaTlc8";
 
-// ✅ Create the Supabase client properly
 const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// === GEMINI SETUP ===
+const GEMINI_API_KEY = "AIzaSyCMCVB5mQa6L30GymKpmqzKJ1N4M8ambNI"; // <-- replace this!
+
+async function askGemini(promptText) {
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+        }),
+      }
+    );
+
+    const data = await response.json();
+
+    if (data.error) {
+      console.error("Gemini API Error:", data.error);
+      return `⚠️ Gemini API error: ${data.error.message}`;
+    }
+
+    const text =
+      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+      "Sorry, I couldn’t generate a response.";
+    return text;
+  } catch (err) {
+    console.error("Gemini connection error:", err);
+    return "⚠️ Connection issue with Gemini. Please try again.";
+  }
+}
 
 // === ELEMENTS ===
 const startBtn = document.getElementById("startBtn");
@@ -22,7 +54,7 @@ let userData = { name: "", education: "", skills: "", interests: "" };
 window.addEventListener("load", async () => {
   const savedUserId = localStorage.getItem("career_user_id");
   if (savedUserId) {
-    const { data, error } = await supabase
+    const { data } = await supabase
       .from("users")
       .select("*")
       .eq("id", savedUserId)
@@ -35,7 +67,6 @@ window.addEventListener("load", async () => {
         "bot",
         `👋 Welcome back, ${data.full_name}! Would you like to explore new careers or view your past suggestions?`
       );
-      return;
     }
   }
 });
@@ -103,10 +134,10 @@ async function handleConversation(input) {
 
     case 3:
       userData.interests = input;
-      appendMessage("bot", "Analyzing your profile... 🤔");
+      appendMessage("bot", "Analyzing your profile using AI... 🤔");
       step++;
 
-      // ✅ Save user data to Supabase
+      // === Save user data to Supabase ===
       const { data, error } = await supabase
         .from("users")
         .insert([
@@ -123,15 +154,16 @@ async function handleConversation(input) {
         console.error("Error saving user:", error);
         appendMessage(
           "bot",
-          "Oops! I couldn’t save your info. Please try again later."
+          "⚠️ Could not save your info. Please try again later."
         );
         return;
       }
 
       const newUser = data[0];
-      localStorage.setItem("career_user_id", newUser.id); // Remember user
+      localStorage.setItem("career_user_id", newUser.id);
 
-      setTimeout(() => showCareerSuggestions(), 1500);
+      // === Call Gemini for career advice ===
+      await showCareerSuggestions(newUser.id);
       break;
 
     default:
@@ -142,56 +174,42 @@ async function handleConversation(input) {
   }
 }
 
-// === CAREER RECOMMENDATION ===
-async function showCareerSuggestions() {
-  const { skills, interests } = userData;
-  let matches = [];
+// === CAREER RECOMMENDATION (via Gemini) ===
+async function showCareerSuggestions(userId) {
+  const { education, skills, interests } = userData;
 
-  const { data: careers, error } = await supabase.from("careers").select("*");
-  if (error) {
-    console.error("Error fetching careers:", error);
-    appendMessage("bot", "I had trouble fetching careers. Try again later.");
-    return;
-  }
+  const prompt = `
+You are an AI Career Advisor helping South African youth discover their ideal career paths.
 
-  // Simple keyword matching
-  careers.forEach((career) => {
-    const required = career.required_skills.toLowerCase();
-    if (
-      skills
-        .toLowerCase()
-        .split(",")
-        .some((s) => required.includes(s.trim())) ||
-      interests.toLowerCase().includes(career.industry.toLowerCase())
-    ) {
-      matches.push(career);
-    }
-  });
+Based on the following profile, suggest *exactly three* realistic and in-demand careers in South Africa.
+For each career, include:
+1️⃣ The career title (bold if possible)
+2️⃣ A one-sentence explanation of why it’s a good fit
+3️⃣ Mention key matching skills or relevant industries
 
-  if (matches.length === 0) {
-    appendMessage(
-      "bot",
-      "Hmm, I couldn’t find a perfect match. Maybe try expanding your skill list?"
-    );
-  } else {
-    appendMessage(
-      "bot",
-      "Based on your skills and interests, here are some great careers for you:"
-    );
-    matches.slice(0, 3).forEach((m, i) => {
-      appendMessage("bot", `${i + 1}. ${m.title} — ${m.industry}`);
-    });
-  }
+Format your answer clearly like this:
 
-  // ✅ Save recommendations to Supabase
-  const savedUserId = localStorage.getItem("career_user_id");
-  for (const m of matches.slice(0, 3)) {
-    await supabase.from("recommendations").insert([
-      {
-        user_id: savedUserId,
-        suggested_career: m.title,
-        reasoning: `Matched with skills: ${userData.skills} and interests: ${userData.interests}`,
-      },
-    ]);
-  }
+1. Career Title — short explanation
+   Skills/Industry: ...
+Profile:
+Education: ${education}
+Skills: ${skills}
+Interests: ${interests}
+Return a short, clear list with explanations.
+`;
+
+  appendMessage("bot", "💡 Thinking with Gemini... please wait.");
+
+  const aiResponse = await askGemini(prompt);
+
+  appendMessage("bot", aiResponse);
+
+  // === Save AI recommendations ===
+  await supabase.from("recommendations").insert([
+    {
+      user_id: userId,
+      suggested_career: "Gemini AI Response",
+      reasoning: aiResponse,
+    },
+  ]);
 }
