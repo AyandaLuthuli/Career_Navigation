@@ -123,3 +123,40 @@ header {
 #sendBtn:hover {
   background: #005f86;
 }
+
+@media (max-width: 900px) {
+  .main {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  #root {
+    padding: 24px;
+  }
+  .chatbot {
+    height: 70vh;
+  }
+  .landing-content h1 {
+    font-size: 1.5rem;
+  }
+  #startBtn {
+    width: 100%;
+  }
+  #sendBtn {
+    padding: 12px;
+  }
+  #userInput {
+    padding: 12px;
+  }
+  .chat-container {
+    padding: 10px;
+    gap: 8px;
+  }
+  .bot-message,
+  .user-message {
+    max-width: 100%;
+    font-size: 0.9rem;
+  }
+}
