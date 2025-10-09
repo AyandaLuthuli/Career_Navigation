@@ -20,15 +20,18 @@ async function askGemini(promptText) {
         }),
       }
     );
+
     const data = await response.json();
+
     if (data.error) {
       console.error("Gemini API Error:", data.error);
       return `⚠️ Gemini API error: ${data.error.message}`;
     }
-    return (
+
+    const text =
       data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      "Sorry, I couldn’t generate a response."
-    );
+      "Sorry, I couldn’t generate a response.";
+    return text;
   } catch (err) {
     console.error("Gemini connection error:", err);
     return "⚠️ Connection issue with Gemini. Please try again.";
@@ -47,7 +50,7 @@ const chatContainer = document.getElementById("chat-container");
 let conversationHistory = [];
 let userData = { name: "", education: "", skills: "", interests: "" };
 
-// === FUNCTIONS ===
+// === HELPER ===
 function appendMessage(sender, text) {
   const msg = document.createElement("div");
   msg.classList.add(sender === "user" ? "user-message" : "bot-message");
@@ -56,17 +59,63 @@ function appendMessage(sender, text) {
   chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
+// === LOAD EXISTING USER MEMORY ===
+window.addEventListener("load", async () => {
+  const savedUserId = localStorage.getItem("career_user_id");
+
+  if (savedUserId) {
+    const { data: userDataRow } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", savedUserId)
+      .single();
+
+    const { data: recData } = await supabase
+      .from("recommendations")
+      .select("reasoning")
+      .eq("user_id", savedUserId)
+      .order("id", { ascending: false })
+      .limit(1);
+
+    if (userDataRow) {
+      landing.classList.add("hidden");
+      chatbot.classList.remove("hidden");
+
+      const memoryPrompt = `
+You are resuming a chat with a returning user.
+Here is their previous profile:
+- Name: ${userDataRow.full_name}
+- Education: ${userDataRow.education_level}
+- Skills: ${userDataRow.skills}
+- Interests: ${userDataRow.interests}
+
+Their last AI recommendation:
+${recData?.[0]?.reasoning || "None"}
+
+Greet them warmly by name and ask if they’d like to explore new career paths or continue from where they left off.
+`;
+
+      appendMessage("bot", "💡 Retrieving your last session...");
+      const aiMemoryGreeting = await askGemini(memoryPrompt);
+      appendMessage("bot", aiMemoryGreeting);
+
+      conversationHistory.push({ role: "model", text: aiMemoryGreeting });
+      return;
+    }
+  }
+});
+
+// === START CHAT ===
 startBtn.addEventListener("click", async () => {
   landing.classList.add("hidden");
   chatbot.classList.remove("hidden");
-
   const greeting =
-    "👋 Hi there! I’m your AI Career Guide. Let’s get to know you! Please tell me your name.";
+    "👋 Hi there! I’m your AI Career Guide. Let’s get started — please tell me your name.";
   appendMessage("bot", greeting);
-
   conversationHistory.push({ role: "model", text: greeting });
 });
 
+// === USER SEND ===
 sendBtn.addEventListener("click", handleSend);
 userInput.addEventListener("keypress", (e) => {
   if (e.key === "Enter") handleSend();
@@ -81,22 +130,23 @@ async function handleSend() {
 
   conversationHistory.push({ role: "user", text: input });
 
-  // --- Build conversation context ---
+  // --- Build full prompt ---
   const fullPrompt = `
-You are a friendly AI career guidance chatbot for South African youth. 
-Your goal is to collect the user's:
+You are an AI career advisor for South African youth.
+Your task is to guide users in discovering ideal career paths.
+
+Collect these 4 things naturally during conversation:
 - Name
 - Education level
 - Skills
 - Career interests
 
-Once you have all four, summarize their details and provide exactly 3 personalized, realistic, and in-demand career suggestions for South Africa. 
-
-Each response should be *short*, friendly, and in this format:
+Once you have all 4, summarize the profile and suggest exactly 3 realistic, in-demand careers in South Africa, formatted like this:
 1. Career — short reason  
    Skills/Industry: ...
 
-Use a conversational style. Continue the conversation naturally until all information is collected.
+If some info is missing, ask politely for it.
+Keep responses short, friendly, and natural.
 
 Conversation so far:
 ${conversationHistory.map((m) => `${m.role}: ${m.text}`).join("\n")}
@@ -106,35 +156,63 @@ ${conversationHistory.map((m) => `${m.role}: ${m.text}`).join("\n")}
 
   const aiReply = await askGemini(fullPrompt);
 
-  // --- Show reply ---
-  chatContainer.lastChild.textContent = ""; // clear "Thinking..."
+  chatContainer.lastChild.textContent = "";
   appendMessage("bot", aiReply);
 
   conversationHistory.push({ role: "model", text: aiReply });
 
-  // --- Try to extract user info ---
   extractUserData(aiReply, input);
 }
 
-// === Extract user data heuristically from conversation ===
+// === SMART DATA EXTRACTION ===
 function extractUserData(aiText, lastInput) {
-  // Try to detect if Gemini has enough info
-  if (!userData.name && /\bname is\b|\bI am\b|\bI'm\b/i.test(lastInput))
-    userData.name = lastInput.replace(/.*(name is|I am|I'm)/i, "").trim();
+  const lower = lastInput.toLowerCase();
 
+  // --- Detect Name ---
+  if (!userData.name && /\b(i am|i'm|name is)\b/i.test(lower)) {
+    userData.name = lastInput.replace(/.*(i am|i'm|name is)\b/i, "").trim();
+  }
+
+  // --- Detect Education ---
   if (
     !userData.education &&
-    /\bDegree|Diploma|High School|Certificate|Matric/i.test(lastInput)
-  )
+    /(high school|matric|diploma|degree|bachelor|certificate)/i.test(lower)
+  ) {
     userData.education = lastInput.trim();
+  }
 
-  if (!userData.skills && /\bskills\b/i.test(aiText) && /,/.test(lastInput))
+  // --- Detect Skills ---
+  if (
+    !userData.skills &&
+    /(skills|can|good at|excel at|proficient in)/i.test(aiText + " " + lower)
+  ) {
     userData.skills = lastInput.trim();
+  }
 
-  if (!userData.interests && /\binterests\b/i.test(aiText))
+  // --- Detect Interests ---
+  if (
+    !userData.interests &&
+    /(interested in|want to|passionate about|love|enjoy)/i.test(
+      aiText + " " + lower
+    )
+  ) {
     userData.interests = lastInput.trim();
+  }
 
-  // When all data fields filled → save
+  // --- Ask for missing info ---
+  const missing = Object.keys(userData).filter((k) => !userData[k]);
+  if (missing.length > 0) {
+    askGemini(
+      `You are collecting user data for career guidance. The user has not yet provided their ${missing.join(
+        ", "
+      )}. Ask them politely to share it.`
+    ).then((reply) => {
+      appendMessage("bot", reply);
+      conversationHistory.push({ role: "model", text: reply });
+    });
+  }
+
+  // --- Save once all filled ---
   if (
     userData.name &&
     userData.education &&
@@ -145,7 +223,7 @@ function extractUserData(aiText, lastInput) {
   }
 }
 
-// === Save to Supabase once data collected ===
+// === SAVE USER + AI OUTPUT TO SUPABASE ===
 async function saveUserAndRecommendation() {
   appendMessage("bot", "💾 Saving your profile and AI suggestions...");
 
@@ -170,7 +248,6 @@ async function saveUserAndRecommendation() {
   const newUser = data[0];
   localStorage.setItem("career_user_id", newUser.id);
 
-  // Save final AI recommendation
   const aiResponse = conversationHistory
     .map((m) => (m.role === "model" ? m.text : ""))
     .join("\n");
@@ -185,6 +262,6 @@ async function saveUserAndRecommendation() {
 
   appendMessage(
     "bot",
-    "✅ Profile saved! You can return anytime to continue exploring careers."
+    "✅ Your profile and recommendations have been saved! You can return anytime to explore more careers."
   );
 }
