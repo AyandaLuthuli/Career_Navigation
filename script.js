@@ -183,26 +183,56 @@ You are an AI Career Advisor helping South African youth discover their ideal ca
 
 Based on the following profile, suggest *exactly three* realistic and in-demand careers in South Africa.
 For each career, include:
+<<<<<<< Updated upstream
 1️⃣ The career title (bold if possible)
+=======
+1️⃣ The career title
+>>>>>>> Stashed changes
 2️⃣ A one-sentence explanation of why it’s a good fit
 3️⃣ Mention key matching skills or relevant industries
 
 Format your answer clearly like this:
 
+<<<<<<< Updated upstream
 1. Career Title — short explanation
    Skills/Industry: ...
+=======
+1. Career Title — short explanation  
+   Skills/Industry: ...
+
+>>>>>>> Stashed changes
 Profile:
 Education: ${education}
 Skills: ${skills}
 Interests: ${interests}
+<<<<<<< Updated upstream
 Return a short, clear list with explanations.
+=======
+
+Keep the response short, friendly, and motivational.
+>>>>>>> Stashed changes
 `;
 
   appendMessage("bot", "💡 Thinking with Gemini... please wait.");
 
   const aiResponse = await askGemini(prompt);
 
+<<<<<<< Updated upstream
   appendMessage("bot", aiResponse);
+=======
+  // --- Format Gemini’s response for cleaner display ---
+  const formattedResponse = aiResponse
+    .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>") // handle bold text
+    .replace(/\n/g, "<br>") // handle line breaks
+    .replace(/\d\./g, "🔹"); // replace "1.", "2.", "3." with bullets
+
+  // --- Create message container with HTML ---
+  const msg = document.createElement("div");
+  msg.classList.add("bot-message");
+  msg.innerHTML = formattedResponse; // allow HTML rendering
+  chatContainer.appendChild(msg);
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+>>>>>>> Stashed changes
 
   // === Save AI recommendations ===
   await supabase.from("recommendations").insert([
