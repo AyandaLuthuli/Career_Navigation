@@ -84,6 +84,7 @@ window.addEventListener("load", async () => {
       const memoryPrompt = `
 You are resuming a chat with a returning user.
 Here is their previous profile:
+
 - Name: ${userDataRow.full_name}
 - Education: ${userDataRow.education_level}
 - Skills: ${userDataRow.skills}
@@ -93,6 +94,7 @@ Their last AI recommendation:
 ${recData?.[0]?.reasoning || "None"}
 
 Greet them warmly by name and ask if they’d like to explore new career paths or continue from where they left off.
+if not lets start from the begining.
 `;
 
       appendMessage("bot", "💡 Retrieving your last session...");
@@ -200,17 +202,17 @@ function extractUserData(aiText, lastInput) {
   }
 
   // --- Ask for missing info ---
-  const missing = Object.keys(userData).filter((k) => !userData[k]);
-  if (missing.length > 0) {
-    askGemini(
-      `You are collecting user data for career guidance. The user has not yet provided their ${missing.join(
-        ", "
-      )}. Ask them politely to share it.`
-    ).then((reply) => {
-      appendMessage("bot", reply);
-      conversationHistory.push({ role: "model", text: reply });
-    });
-  }
+  //   const missing = Object.keys(userData).filter((k) => !userData[k]);
+  //   if (missing.length > 0) {
+  //     askGemini(
+  //       `You are collecting user data for career guidance. The user has not yet provided their ${missing.join(
+  //         ", "
+  //       )}. Ask them politely to share it.`
+  //     ).then((reply) => {
+  //       appendMessage("bot", reply);
+  //       conversationHistory.push({ role: "model", text: reply });
+  //     });
+  //   }
 
   // --- Save once all filled ---
   if (
